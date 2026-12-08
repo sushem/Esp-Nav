@@ -3,6 +3,8 @@ on: [push, pull_request]
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      WOKWI_CLI_TOKEN: ${{ secrets.WOKWI_CLI_TOKEN }}
     steps:
       # actions/checkout can't fetch SHA-256 repositories, so clone directly.
       - name: Checkout
@@ -17,4 +19,15 @@ jobs:
           key: pio-${{ hashFiles('platformio.ini') }}
       - run: pip install platformio
       # No secrets.h in CI: the build falls back to include/secrets.example.h.
+      # Builds both the board firmware (esp32dev) and the simulator build (wokwi).
       - run: pio run
+      # Boots the firmware in Wokwi and checks that the simulated GPS fixes go
+      # through the UART GPS path. Runs only if the WOKWI_CLI_TOKEN repo secret is set
+      # (get one at https://wokwi.com/dashboard/ci).
+      - name: Simulate in Wokwi
+        if: env.WOKWI_CLI_TOKEN != ''
+        uses: wokwi/wokwi-ci-action@v1
+        with:
+          token: ${{ secrets.WOKWI_CLI_TOKEN }}
+          timeout: 30000
+          expect_text: "[loc] source -> GPS"

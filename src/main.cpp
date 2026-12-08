@@ -22,6 +22,18 @@
 #include "secrets.example.h"
 #endif
 
+#ifdef WOKWI
+// Wokwi's simulated access point (open, channel 6 connects fastest).
+#undef WIFI_SSID
+#undef WIFI_PASSWORD
+#define WIFI_SSID     "Wokwi-GUEST"
+#define WIFI_PASSWORD ""
+#define WIFI_CHANNEL  6
+#include "sim_gps.h"
+#else
+#define WIFI_CHANNEL  0   // any
+#endif
+
 // What is currently on screen.
 static uint8_t *jpeg = nullptr;
 static size_t jpegLen = 0;
@@ -124,11 +136,13 @@ void setup() {
   display_init();
   display_message("Esp-Nav", "Connecting to Wi-Fi \"" WIFI_SSID "\"...", TFT_WHITE);
 
-  ble_init();
+#ifndef WOKWI
+  ble_init();   // Wokwi doesn't simulate Bluetooth
+#endif
   gps_init();
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WIFI_CHANNEL);
   web_init();
 
   drawn.viewVersion = 0;  // force the first fetch
@@ -136,6 +150,9 @@ void setup() {
 
 void loop() {
   handleSerial();
+#ifdef WOKWI
+  sim_gps_loop();
+#endif
   gps_loop();
   web_handle();
 
@@ -162,6 +179,7 @@ void loop() {
   static FixSource lastSrc = SRC_NONE;
   static bool lastFresh = false;
   bool fresh = s.hasFix && millis() - s.fixMs < SOURCE_STALE_MS;
+  if (s.source != lastSrc) Serial.printf("[loc] source -> %s\n", state_sourceName(s.source));
   if (haveMap && (s.source != lastSrc || fresh != lastFresh)) drawOverlay(s);
   lastSrc = s.source; lastFresh = fresh;
 

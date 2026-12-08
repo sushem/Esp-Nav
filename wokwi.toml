@@ -1,0 +1,5 @@
+# Wokwi simulator config. Build first:  pio run -e wokwi
+[wokwi]
+version = 1
+firmware = '.pio/build/wokwi/firmware-merged.bin'
+elf = '.pio/build/wokwi/firmware.elf'

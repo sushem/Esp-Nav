@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "author": "Esp-Nav",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-ili9341", "id": "lcd1", "top": -120, "left": 220, "attrs": {} }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:3V3", "lcd1:VCC", "red", [] ],
+    [ "esp:GND.1", "lcd1:GND", "black", [] ],
+    [ "esp:5", "lcd1:CS", "orange", [] ],
+    [ "esp:4", "lcd1:RST", "purple", [] ],
+    [ "esp:2", "lcd1:D/C", "green", [] ],
+    [ "esp:23", "lcd1:MOSI", "blue", [] ],
+    [ "esp:18", "lcd1:SCK", "gold", [] ],
+    [ "esp:21", "lcd1:LED", "white", [] ],
+    [ "esp:19", "lcd1:MISO", "gray", [] ],
+    [ "esp:17", "esp:16", "magenta", [] ]
+  ],
+  "dependencies": {}
+}

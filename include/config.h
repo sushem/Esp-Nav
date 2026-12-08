@@ -32,13 +32,17 @@
 
 // GPS module (NEO-6M/7M/8M or any NMEA receiver) on UART2.
 // Works with the phone screen off: the phone only provides the hotspot.
+#ifndef ENABLE_GPS_UART
 #define ENABLE_GPS_UART   1
+#endif
 #define GPS_UART_RX_PIN   16    // ESP32 RX  <- GPS TX
 #define GPS_UART_TX_PIN   17    // ESP32 TX  -> GPS RX (optional)
 #define GPS_UART_BAUD     9600
 
 // NMEA over TCP from a phone app that keeps running in the background
 // (e.g. GPS2IP on iOS, Share GPS on Android). The ESP32 connects to it.
+#ifndef ENABLE_NMEA_TCP
 #define ENABLE_NMEA_TCP   1
+#endif
 #define NMEA_TCP_HOST     ""    // "" = the Wi-Fi gateway, i.e. the phone running the hotspot
 #define NMEA_TCP_PORT     11123 // must match the port set in the phone app

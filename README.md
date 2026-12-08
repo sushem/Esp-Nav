@@ -122,6 +122,27 @@ The same text commands work over BLE, the web UI (`/cmd?c=…`) and Serial (1152
 
 Web UI extras: `/status` returns the current state as JSON, including which location source is active, and `/map.jpg` returns the image currently on screen.
 
+## Testing in the Wokwi simulator
+
+[Wokwi](https://wokwi.com) simulates the ESP32 and the ILI9341 screen, so you can try changes without hardware. `diagram.json` describes the circuit and `wokwi.toml` points Wokwi at the firmware.
+
+1. Install the **Wokwi Simulator** extension in VS Code and activate a free licence (command palette → "Wokwi: Request a New License").
+2. Build the simulator firmware:
+   ```sh
+   pio run -e wokwi
+   ```
+3. Open `diagram.json` and click play, or run "Wokwi: Start Simulator".
+
+What the simulator build (`-DWOKWI`) changes:
+- **Wi-Fi:** joins Wokwi's `Wokwi-GUEST` network, which has internet access, so map downloads are real. Your API key still comes from `include/secrets.h`. Without a key, the screen shows "Set GOOGLE_MAPS_API_KEY".
+- **Simulated GPS:** a 43 km/h drive in a square around Times Square. The ESP32 writes it as NMEA to GPIO 17, and a wire in the diagram loops it back to GPIO 16, so it goes through the same code as a real GPS module. You should see the arrow move, the map re-centre, and `GPS` in the status bar.
+- **Bluetooth:** off, because Wokwi doesn't simulate it. Use the serial monitor for commands instead, e.g. `zoom +`, `type satellite`, `addr Central Park`, `follow`.
+- **NMEA over TCP:** off.
+
+The route is in `src/sim_gps.cpp`. Change the start position or speed there.
+
+**In CI:** add a `WOKWI_CLI_TOKEN` repository secret (from https://wokwi.com/dashboard/ci). The build workflow then also boots the firmware in Wokwi and checks that the simulated GPS fixes are received.
+
 ## Project layout
 
 ```
@@ -135,6 +156,10 @@ src/display.*         TFT_eSPI + JPEG decode, marker, status bar
 src/ble_link.*        NimBLE GATT server
 src/web_ui.*          local web page at http://espnav.local
 src/gps_sources.*     GPS module (UART) + NMEA-over-TCP location sources
+src/sim_gps.*         simulated GPS route (Wokwi build only)
+diagram.json          Wokwi circuit: ESP32 + ILI9341 + GPS loopback wire
+wokwi.toml            Wokwi firmware paths
+scripts/merge_bin.py  makes the single flash image Wokwi boots
 companion/index.html  phone page: GPS → BLE
 ```
 
