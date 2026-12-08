@@ -23,3 +23,22 @@
 #define BLE_SERVICE_UUID   "8f1c0001-5b3a-4c8e-9d2f-1a2b3c4d5e6f"
 #define BLE_CMD_CHAR_UUID  "8f1c0002-5b3a-4c8e-9d2f-1a2b3c4d5e6f"  // phone -> ESP32 (write)
 #define BLE_STAT_CHAR_UUID "8f1c0003-5b3a-4c8e-9d2f-1a2b3c4d5e6f"  // ESP32 -> phone (notify)
+
+// ---------- Location sources ----------
+// Every source can be on at once. A fix from a higher-priority source wins,
+// and a lower-priority one takes over after SOURCE_STALE_MS without a fix.
+//   priority: GPS module (UART) > NMEA over TCP (phone app) > BLE/web/serial
+#define SOURCE_STALE_MS   5000
+
+// GPS module (NEO-6M/7M/8M or any NMEA receiver) on UART2.
+// Works with the phone screen off: the phone only provides the hotspot.
+#define ENABLE_GPS_UART   1
+#define GPS_UART_RX_PIN   16    // ESP32 RX  <- GPS TX
+#define GPS_UART_TX_PIN   17    // ESP32 TX  -> GPS RX (optional)
+#define GPS_UART_BAUD     9600
+
+// NMEA over TCP from a phone app that keeps running in the background
+// (e.g. GPS2IP on iOS, Share GPS on Android). The ESP32 connects to it.
+#define ENABLE_NMEA_TCP   1
+#define NMEA_TCP_HOST     ""    // "" = the Wi-Fi gateway, i.e. the phone running the hotspot
+#define NMEA_TCP_PORT     11123 // must match the port set in the phone app

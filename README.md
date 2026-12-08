@@ -15,6 +15,14 @@ Google Maps on an ESP32 with a TFT screen, following your phone's location.
 - **Wi-Fi** carries the map images. The ESP32 joins your phone's hotspot and downloads a 240×320 JPEG of the area from Google's [Maps Static API](https://developers.google.com/maps/documentation/maps-static/overview). BLE is too slow to stream images comfortably.
 - Your position is drawn as a blue dot, or an arrow while you're moving. It moves on the existing map without a new download. A new map is downloaded only when the dot drifts 50 px from the centre or you change the zoom or map type, which keeps API usage low.
 
+Your location can come from three places. Esp-Nav uses the best one with a recent fix:
+
+| Source | Phone screen off? | Needs |
+|---|---|---|
+| **GPS module** wired to the ESP32 | ✅ yes | NEO-6M/7M/8M module (~$5) |
+| **NMEA app** on the phone, streaming over the hotspot | ✅ yes | a background GPS app, e.g. GPS2IP (iOS) or Share GPS (Android) |
+| **Companion page** over BLE | ❌ screen must stay on | nothing extra |
+
 You can also control it without the companion page. With your phone on the same hotspot, open **http://espnav.local** (or the IP the serial monitor shows) to search for a place, zoom, or switch map type. The same commands also work over the serial monitor.
 
 ## Hardware
@@ -37,6 +45,18 @@ You can also control it without the companion page. With your phone on the same 
 | SCK | 18 |
 | LED / BL | 21 (or 3V3 for always-on) |
 | SDO / MISO | 19 (optional) |
+
+### Optional GPS module (for screen-off use)
+
+| GPS module pin | ESP32 GPIO |
+|---|---|
+| VCC | 3V3 (or 5V if the module board has a regulator) |
+| GND | GND |
+| TX | 16 (ESP32 RX) |
+| RX | 17 (ESP32 TX, optional) |
+
+The pins are set in `include/config.h`. GPIO 16/17 are taken on boards with PSRAM (WROVER), so pick other pins there.
+The module needs a view of the sky for its first fix, which can take a minute or more.
 
 Pins are set in `build_flags` in `platformio.ini`. You don't need to edit TFT_eSPI's `User_Setup.h`.
 
@@ -72,6 +92,22 @@ Browser support:
 
 The page keeps the screen awake, because phones stop sending GPS to web pages once the screen is off.
 
+## Screen-off navigation
+
+Phones stop sending location to web pages when the screen turns off, so the companion page alone needs the screen on. There are two ways around this.
+
+**Option A: GPS module (most reliable).** Wire a NEO-6M or similar to the ESP32 (see Hardware). The phone then only provides the hotspot, which keeps running with the screen off. The status bar shows `GPS` in yellow while the module has a fix.
+
+**Option B: NMEA app on the phone (no extra hardware).** Use an app that serves your phone's GPS as NMEA over TCP and keeps running in the background:
+1. Install an NMEA-over-TCP app, e.g. **GPS2IP** on iPhone or **Share GPS** on Android.
+2. Set it to serve on TCP port **11123**, or change `NMEA_TCP_PORT` in `include/config.h` to match the app.
+3. Turn on the app's background mode. On Android, also turn off battery optimisation for the app.
+4. Start the hotspot and the app. The ESP32 connects to the phone automatically, because the phone is the hotspot's gateway. The status bar shows `NMEA`.
+
+Apps change over time, so check that the one you pick lists TCP server, NMEA and background operation. If a source stops sending fixes, the next one takes over after 5 s (`SOURCE_STALE_MS`).
+
+The status bar shows the current source: `GPS`, `NMEA` or `APP`. It turns grey if fixes have stopped.
+
 ## Commands
 
 The same text commands work over BLE, the web UI (`/cmd?c=…`) and Serial (115200 baud):
@@ -84,7 +120,7 @@ The same text commands work over BLE, the web UI (`/cmd?c=…`) and Serial (1152
 | `addr Eiffel Tower` / `addr 48.858,2.294` | Pin the map to a place |
 | `follow` | Go back to following the phone |
 
-Web UI extras: `/status` returns the current state as JSON, and `/map.jpg` returns the image currently on screen.
+Web UI extras: `/status` returns the current state as JSON, including which location source is active, and `/map.jpg` returns the image currently on screen.
 
 ## Project layout
 
@@ -98,6 +134,7 @@ src/map_fetcher.*     HTTPS download from Google Static Maps
 src/display.*         TFT_eSPI + JPEG decode, marker, status bar
 src/ble_link.*        NimBLE GATT server
 src/web_ui.*          local web page at http://espnav.local
+src/gps_sources.*     GPS module (UART) + NMEA-over-TCP location sources
 companion/index.html  phone page: GPS → BLE
 ```
 

@@ -43,6 +43,29 @@ static bool parseFix(const char *cmd, double &lat, double &lon, float &heading) 
   return lat >= -85.0 && lat <= 85.0 && lon >= -180.0 && lon <= 180.0;
 }
 
+const char *state_sourceName(FixSource src) {
+  switch (src) {
+    case SRC_APP:      return "APP";
+    case SRC_NMEA_TCP: return "NMEA";
+    case SRC_GPS_UART: return "GPS";
+    default:           return "-";
+  }
+}
+
+bool state_setFix(double lat, double lon, float heading, FixSource src) {
+  uint32_t now = millis();
+  portENTER_CRITICAL(&mux);
+  bool accept = src >= s.source || now - s.fixMs > SOURCE_STALE_MS;
+  if (accept) {
+    s.hasFix = true; s.lat = lat; s.lon = lon; s.heading = heading;
+    s.source = src; s.fixMs = now;
+    s.posVersion++;
+    if (!s.pinned && s.mode != CENTER_GPS) { s.mode = CENTER_GPS; s.viewVersion++; }
+  }
+  portEXIT_CRITICAL(&mux);
+  return accept;
+}
+
 bool state_command(const char *raw, char *reply, size_t replyLen) {
   // Trim leading whitespace and copy so we can strip the trailing newline.
   while (*raw == ' ') raw++;
@@ -53,12 +76,8 @@ bool state_command(const char *raw, char *reply, size_t replyLen) {
 
   double lat, lon; float heading;
   if (parseFix(cmd, lat, lon, heading)) {
-    portENTER_CRITICAL(&mux);
-    s.hasFix = true; s.lat = lat; s.lon = lon; s.heading = heading;
-    s.posVersion++;
-    if (!s.pinned && s.mode != CENTER_GPS) { s.mode = CENTER_GPS; s.viewVersion++; }
-    portEXIT_CRITICAL(&mux);
-    snprintf(reply, replyLen, "ok fix");
+    bool used = state_setFix(lat, lon, heading, SRC_APP);
+    snprintf(reply, replyLen, used ? "ok fix" : "ok fix (GPS module/NMEA has priority)");
     return true;
   }
 

@@ -14,6 +14,7 @@
 #include "map_fetcher.h"
 #include "ble_link.h"
 #include "web_ui.h"
+#include "gps_sources.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -55,7 +56,10 @@ static void drawOverlay(const NavState &s) {
     markerOffset(s, dx, dy);
     display_drawMarker(SCREEN_W / 2 + (int)lround(dx), SCREEN_H / 2 + (int)lround(dy), s.heading);
   }
-  display_drawStatus(WiFi.isConnected(), ble_connected(), drawn.zoom, drawn.mapType, s.pinned);
+  // Show where the fix came from; grey it out once it is stale.
+  bool fresh = s.hasFix && millis() - s.fixMs < SOURCE_STALE_MS;
+  display_drawStatus(WiFi.isConnected(), ble_connected(), drawn.zoom, drawn.mapType, s.pinned,
+                     s.hasFix ? state_sourceName(s.source) : "-", fresh);
 }
 
 static void redrawFromCache(const NavState &s) {
@@ -121,6 +125,7 @@ void setup() {
   display_message("Esp-Nav", "Connecting to Wi-Fi \"" WIFI_SSID "\"...", TFT_WHITE);
 
   ble_init();
+  gps_init();
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -131,6 +136,7 @@ void setup() {
 
 void loop() {
   handleSerial();
+  gps_loop();
   web_handle();
 
   bool wifi = WiFi.isConnected();
@@ -153,6 +159,12 @@ void loop() {
     Serial.printf("[ble] %s\n", ble ? "phone connected" : "phone disconnected");
     if (haveMap) drawOverlay(s);
   }
+  static FixSource lastSrc = SRC_NONE;
+  static bool lastFresh = false;
+  bool fresh = s.hasFix && millis() - s.fixMs < SOURCE_STALE_MS;
+  if (haveMap && (s.source != lastSrc || fresh != lastFresh)) drawOverlay(s);
+  lastSrc = s.source; lastFresh = fresh;
+
   if (!wifi) { delay(20); return; }
 
   bool viewChanged = s.viewVersion != drawn.viewVersion;
@@ -162,7 +174,7 @@ void loop() {
   if (viewChanged) {
     if (s.mode == CENTER_GPS && !s.hasFix) {
       // Shouldn't normally happen, but never leave a stale screen without saying why.
-      display_message("Waiting for GPS", "Open the companion page on your phone and tap Connect.", TFT_CYAN);
+      display_message("Waiting for GPS", "Wire a GPS module, start an NMEA app on the phone, or open the companion page.", TFT_CYAN);
       drawn.viewVersion = s.viewVersion;
     } else if (canFetch) {
       fetchAndDraw(s);

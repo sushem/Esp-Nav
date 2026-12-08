@@ -20,7 +20,7 @@ class CmdCallbacks : public NimBLECharacteristicCallbacks {
     char reply[64];
     state_command(v.c_str(), reply, sizeof(reply));
     // Don't flood the phone with "ok fix" for every GPS update.
-    if (strcmp(reply, "ok fix") != 0) ble_notify(reply);
+    if (strncmp(reply, "ok fix", 6) != 0) ble_notify(reply);
   }
 };
 

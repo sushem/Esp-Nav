@@ -2,6 +2,7 @@
 #include "config.h"
 #include "nav_state.h"
 #include "ble_link.h"
+#include "gps_sources.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -38,12 +39,15 @@ static void handleCmd() {
 
 static void handleStatus() {
   NavState s = state_snapshot();
-  char json[256];
+  char json[384];
   snprintf(json, sizeof(json),
            "{\"mode\":\"%s\",\"pinned\":%s,\"hasFix\":%s,\"lat\":%.6f,\"lon\":%.6f,"
+           "\"source\":\"%s\",\"fixAgeMs\":%lu,\"gpsModule\":%s,\"nmeaTcp\":%s,"
            "\"zoom\":%d,\"type\":\"%s\",\"ble\":%s,\"heap\":%u}",
            s.mode == CENTER_GPS ? "gps" : "address", s.pinned ? "true" : "false",
-           s.hasFix ? "true" : "false", s.lat, s.lon, s.zoom, s.mapType,
+           s.hasFix ? "true" : "false", s.lat, s.lon,
+           state_sourceName(s.source), s.hasFix ? (unsigned long)(millis() - s.fixMs) : 0UL,
+           gps_uartActive() ? "true" : "false", gps_tcpConnected() ? "true" : "false", s.zoom, s.mapType,
            ble_connected() ? "true" : "false", (unsigned)ESP.getFreeHeap());
   server.send(200, "application/json", json);
 }

@@ -72,13 +72,16 @@ void display_drawMarker(int x, int y, float heading) {
   tft.fillTriangle(x0, y0, x3, y3, x2, y2, TFT_BLUE);
 }
 
-void display_drawStatus(bool wifi, bool ble, int zoom, const char *mapType, bool pinned) {
+void display_drawStatus(bool wifi, bool ble, int zoom, const char *mapType, bool pinned,
+                        const char *fixSource, bool fixFresh) {
   tft.fillRect(0, 0, SCREEN_W, STATUS_BAR_H, TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(wifi ? TFT_GREEN : TFT_RED, TFT_BLACK);
   tft.drawString("WiFi", 3, 3, 1);
   tft.setTextColor(ble ? TFT_CYAN : TFT_DARKGREY, TFT_BLACK);
   tft.drawString("BLE", 33, 3, 1);
+  tft.setTextColor(fixFresh ? TFT_YELLOW : TFT_DARKGREY, TFT_BLACK);
+  tft.drawString(fixSource, 57, 3, 1);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   char buf[40];
   snprintf(buf, sizeof(buf), "z%d %s%s", zoom, mapType, pinned ? " PIN" : "");
