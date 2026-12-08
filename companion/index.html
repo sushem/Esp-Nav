@@ -1,0 +1,181 @@
+<!doctype html>
+<!--
+  Esp-Nav phone companion.
+  Sends this phone's GPS position to the ESP32 over Bluetooth LE (Web Bluetooth).
+  Must be opened over HTTPS (e.g. GitHub Pages) in Chrome/Edge on Android,
+  or in the Bluefy browser on iPhone (Safari has no Web Bluetooth).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Esp-Nav companion</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; max-width: 440px; margin: auto; padding: 16px; background: #101214; color: #e8e8e8; }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  button, select, input { font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid #3a3f44; background: #1c2024; color: inherit; }
+  button { cursor: pointer; }
+  button.primary { background: #1a73e8; border-color: #1a73e8; color: #fff; width: 100%; font-weight: 600; }
+  .row { display: flex; gap: 8px; margin: 10px 0; }
+  .row > * { flex: 1; }
+  .card { background: #171a1d; border: 1px solid #2a2f34; border-radius: 10px; padding: 12px; margin: 12px 0; }
+  .stat { display: flex; justify-content: space-between; margin: 4px 0; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #666; margin-right: 6px; }
+  .on { background: #34a853; } .warn { background: #fbbc04; }
+  #log { font: 12px ui-monospace, monospace; color: #9aa0a6; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Esp-Nav companion</h1>
+
+<button id="connect" class="primary">Connect to Esp-Nav</button>
+
+<div class="card">
+  <div class="stat"><span><span id="bleDot" class="dot"></span>Bluetooth</span><span id="bleText">not connected</span></div>
+  <div class="stat"><span><span id="gpsDot" class="dot"></span>GPS</span><span id="gpsText">off</span></div>
+  <div class="stat"><span>Position</span><span id="pos">–</span></div>
+  <div class="stat"><span>Sent</span><span id="sent">0</span></div>
+</div>
+
+<div class="row">
+  <button data-cmd="zoom -">Zoom −</button>
+  <button data-cmd="zoom +">Zoom +</button>
+  <select id="type">
+    <option>roadmap</option><option>satellite</option><option>terrain</option><option>hybrid</option>
+  </select>
+</div>
+<div class="row">
+  <input id="addr" placeholder="Address or lat,lon">
+</div>
+<div class="row">
+  <button id="showPlace">Show place</button>
+  <button data-cmd="follow">Follow me</button>
+</div>
+
+<div class="card"><div id="log"></div></div>
+
+<script>
+const SERVICE = '8f1c0001-5b3a-4c8e-9d2f-1a2b3c4d5e6f';
+const CMD     = '8f1c0002-5b3a-4c8e-9d2f-1a2b3c4d5e6f';
+const STATUS  = '8f1c0003-5b3a-4c8e-9d2f-1a2b3c4d5e6f';
+const SEND_INTERVAL_MS = 1500;
+
+const $ = id => document.getElementById(id);
+let device = null, cmdChar = null, watchId = null, wakeLock = null;
+let lastSent = 0, sentCount = 0, pendingFix = null, fixTimer = null;
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  $('log').textContent = `${t}  ${msg}\n` + $('log').textContent.slice(0, 4000);
+}
+function setDot(id, cls) { $(id).className = 'dot ' + (cls || ''); }
+
+// Web Bluetooth allows only one GATT operation at a time: serialise writes.
+let queue = Promise.resolve();
+function send(text) {
+  if (!cmdChar) { log('not connected'); return Promise.resolve(); }
+  const data = new TextEncoder().encode(text);
+  queue = queue.then(() =>
+    (cmdChar.writeValueWithResponse ? cmdChar.writeValueWithResponse(data) : cmdChar.writeValue(data))
+  ).catch(e => log('write failed: ' + e.message));
+  return queue;
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    alert('Web Bluetooth is not available. Use Chrome on Android (over HTTPS), or the Bluefy browser on iPhone.');
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE] }, { namePrefix: 'EspNav' }],
+      optionalServices: [SERVICE],
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    await openGatt();
+    startGps();
+    keepAwake();
+  } catch (e) {
+    log('connect: ' + e.message);
+  }
+}
+
+async function openGatt() {
+  $('bleText').textContent = 'connecting…'; setDot('bleDot', 'warn');
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  cmdChar = await svc.getCharacteristic(CMD);
+  const stat = await svc.getCharacteristic(STATUS);
+  await stat.startNotifications();
+  stat.addEventListener('characteristicvaluechanged', e =>
+    log('ESP32: ' + new TextDecoder().decode(e.target.value)));
+  $('bleText').textContent = device.name || 'connected'; setDot('bleDot', 'on');
+  $('connect').textContent = 'Connected';
+  log('connected to ' + (device.name || 'device'));
+  send('type ' + $('type').value);
+}
+
+async function onDisconnected() {
+  cmdChar = null;
+  $('bleText').textContent = 'reconnecting…'; setDot('bleDot', 'warn');
+  log('disconnected, retrying');
+  for (let delay = 1000; device && !device.gatt.connected; delay = Math.min(delay * 2, 15000)) {
+    await new Promise(r => setTimeout(r, delay));
+    try { await openGatt(); return; } catch (e) { log('reconnect: ' + e.message); }
+  }
+}
+
+function startGps() {
+  if (watchId !== null) return;
+  if (!navigator.geolocation) { log('no geolocation in this browser'); return; }
+  $('gpsText').textContent = 'waiting for fix…'; setDot('gpsDot', 'warn');
+  watchId = navigator.geolocation.watchPosition(onFix, err => {
+    $('gpsText').textContent = err.message; setDot('gpsDot');
+    log('GPS: ' + err.message);
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+}
+
+function onFix(p) {
+  const { latitude, longitude, accuracy, heading, speed } = p.coords;
+  $('gpsText').textContent = `±${Math.round(accuracy)} m`; setDot('gpsDot', 'on');
+  $('pos').textContent = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+  // Heading is only meaningful while moving.
+  const h = (heading != null && !isNaN(heading) && speed != null && speed > 0.7) ? Math.round(heading) : -1;
+  pendingFix = `${latitude.toFixed(6)},${longitude.toFixed(6)},${h}`;
+  flushFix();
+}
+
+// Rate-limit position updates so BLE and the ESP32 aren't flooded.
+function flushFix() {
+  if (!pendingFix || fixTimer) return;
+  const wait = Math.max(0, lastSent + SEND_INTERVAL_MS - Date.now());
+  fixTimer = setTimeout(() => {
+    fixTimer = null;
+    if (!pendingFix || !cmdChar) return;
+    const fix = pendingFix; pendingFix = null;
+    lastSent = Date.now();
+    send(fix).then(() => { $('sent').textContent = ++sentCount; });
+  }, wait);
+}
+
+// GPS stops when the screen turns off, so keep it on while navigating.
+async function keepAwake() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      log('screen will stay on');
+    }
+  } catch (e) { log('wake lock: ' + e.message); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && device) keepAwake();
+});
+
+$('connect').onclick = connect;
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => send(b.dataset.cmd));
+$('type').onchange = e => send('type ' + e.target.value);
+$('showPlace').onclick = () => { const a = $('addr').value.trim(); if (a) send('addr ' + a); };
+</script>
+</body>
+</html>
